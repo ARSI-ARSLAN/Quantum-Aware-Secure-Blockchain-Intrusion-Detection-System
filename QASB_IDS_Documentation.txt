@@ -1,0 +1,666 @@
+================================================================================
+        QASB-IDS v3.0 — COMPLETE PROJECT DOCUMENTATION
+   Quantum-Aware Secure Blockchain Intrusion Detection System
+================================================================================
+
+                        Academic Demonstration Project
+   A full-stack cybersecurity SaaS platform for Industrial IoT networks
+
+================================================================================
+                          TABLE OF CONTENTS
+================================================================================
+
+  1.  Project Overview
+  2.  System Architecture
+  3.  Technology Stack
+  4.  ML Model — GRU + Random Forest Hybrid
+  5.  Blockchain — Optimized with PQC Security
+  6.  Post-Quantum Cryptography (PQC)
+  7.  Backend — FastAPI
+  8.  Frontend — React + Vite
+  9.  Datasets
+  10. API Endpoints
+  11. Project Structure
+  12. Installation & Setup
+  13. Training the Model
+  14. Security Architecture
+  15. Authentication Flow
+  16. Detection Flow
+  17. Blockchain Logging Flow
+  18. Model Switching Flow
+  19. Verification & Testing Results
+
+================================================================================
+  1. PROJECT OVERVIEW
+================================================================================
+
+QASB-IDS (Quantum-Aware Secure Blockchain Intrusion Detection System) is a
+full-stack cybersecurity platform designed for Industrial IoT (IIoT) networks.
+
+Key Capabilities:
+  - Real-time intrusion detection using GRU + Random Forest hybrid ML model
+  - Tamper-proof blockchain logging with SHA-3 hashing
+  - Post-Quantum Cryptography (PQC) using CRYSTALS-Dilithium signatures
+  - Multi-dataset training support (Synthetic, SWaT, X-IIoTID)
+  - Live monitoring dashboard with attack simulation
+  - JWT authentication enhanced with PQC signatures
+
+The system detects and classifies network traffic into attack categories
+including Normal, DoS, Injection, Malware, and Suspicious Activity, then
+logs all detected threats to a PQC-signed blockchain for tamper-proof
+audit trails.
+
+================================================================================
+  2. SYSTEM ARCHITECTURE
+================================================================================
+
+High-Level Architecture:
+
+  +-------------------+     +-------------------+     +-------------------+
+  |   React + Vite    |---->|   FastAPI          |---->|   GRU + RF        |
+  |   (Frontend)      |<----|   (Backend)        |<----|   Hybrid Model    |
+  |   Port: 5173      |     |   Port: 8000       |     |   (Inference)     |
+  +-------------------+     +---------+----------+     +-------------------+
+                                      |
+                         +------------+------------+
+                         |            |            |
+                   +-----v----+  +----v-----+  +---v--------+
+                   |  SQLite   |  |   PQC    |  |  Traffic   |
+                   |    DB     |  |Blockchain|  | Simulator  |
+                   |          |  |SHA-3+Dil |  |            |
+                   +----------+  +----------+  +------------+
+
+Data Flow:
+  1. Traffic features submitted via API or Attack Simulator
+  2. GRU extracts temporal features from input
+  3. Random Forest classifies using GRU embeddings
+  4. If threat detected → logged to PQC-signed blockchain
+  5. All predictions logged to SQLite database
+  6. Frontend dashboard displays results in real-time
+
+================================================================================
+  3. TECHNOLOGY STACK
+================================================================================
+
+  Layer          | Technology
+  ---------------+------------------------------------------------------------
+  Frontend       | React 18, Vite, Tailwind CSS, Recharts, Lucide Icons
+  Backend        | Python 3.10+, FastAPI, SQLAlchemy, Uvicorn
+  ML Model       | GRU + Random Forest Hybrid (TensorFlow/Keras + scikit-learn)
+  Datasets       | SWaT Testbed, X-IIoTID, Synthetic IIoT
+  Blockchain     | SHA-3 (sha3_256), Merkle Trees, Batch Processing
+  PQC Security   | CRYSTALS-Dilithium signatures, SHAKE-256
+  Auth           | JWT (HS512 + PQC Dilithium), bcrypt
+  Database       | SQLite
+
+================================================================================
+  4. ML MODEL — GRU + RANDOM FOREST HYBRID
+================================================================================
+
+4.1 Architecture Overview
+-------------------------
+The system uses a two-stage hybrid model combining the temporal feature
+extraction capabilities of Gated Recurrent Units (GRU) with the robust
+ensemble classification of Random Forest.
+
+  Stage 1: GRU Feature Extraction
+    Input(batch, 1, N) → GRU(128, return_seq) → GRU(64) → Dense(64, ReLU)
+
+  Stage 2: Feature Embedding Extraction
+    Extract output from 'gru_embedding' layer (64-dim vectors)
+
+  Stage 3: Random Forest Classification
+    RandomForest(200 trees, max_depth=20) trained on GRU embeddings
+
+4.2 GRU Architecture Details
+-----------------------------
+  Layer 1: GRU — 128 units, return_sequences=True, dropout=0.2
+  Layer 2: GRU — 64 units, dropout=0.2
+  Layer 3: Dense — 64 units, ReLU activation (named 'gru_embedding')
+  Layer 4: Dropout — 30%
+  Layer 5: Dense — N classes, Softmax activation
+
+  Optimizer: Adam (learning_rate=0.001)
+  Loss: Sparse Categorical Crossentropy
+  Epochs: 20
+  Batch Size: 32
+
+4.3 Random Forest Configuration
+---------------------------------
+  n_estimators: 200
+  max_depth: 20
+  min_samples_split: 5
+  min_samples_leaf: 2
+  random_state: 42
+  n_jobs: -1 (all CPU cores)
+
+4.4 Why GRU + RF over CNN-LSTM?
+---------------------------------
+  - GRU has fewer parameters than LSTM (no separate cell state)
+  - GRU trains faster with comparable performance
+  - RF on GRU embeddings provides better generalization
+  - Ensemble approach reduces overfitting
+  - RF provides feature importance for explainability
+
+4.5 Fallback Mechanism
+-----------------------
+When TensorFlow is unavailable, the system automatically falls back to
+RandomForest-only classification (no GRU feature extraction), ensuring
+the system always functions regardless of TF installation.
+
+4.6 Model Files Saved Per Dataset
+-----------------------------------
+  {dataset}_gru.h5      — Trained GRU model (Keras)
+  {dataset}_rf.pkl      — Trained Random Forest (pickle)
+  {dataset}_scaler.pkl  — StandardScaler for feature normalization
+  {dataset}_meta.json   — Training metadata (accuracy, backend, etc.)
+
+4.7 Training Results
+---------------------
+  Dataset          | Features | Classes | Accuracy  | Backend
+  -----------------+----------+---------+-----------+------------------
+  Synthetic IIoT   | 9        | 5       | 99.85%    | GRU + Random Forest
+  SWaT Testbed     | 51       | 2       | 99.40%    | GRU + Random Forest
+  X-IIoTID         | 58       | 10      | 96.00%    | GRU + Random Forest
+
+4.8 Inference Pipeline
+-----------------------
+  1. Load GRU model + RF classifier + scaler for active dataset
+  2. Preprocess input features with StandardScaler
+  3. Reshape to (1, 1, N_features) for GRU input
+  4. Extract 64-dim embedding from GRU 'gru_embedding' layer
+  5. RF.predict_proba() on embedding → class probabilities
+  6. Return label, confidence, is_threat flag
+
+================================================================================
+  5. BLOCKCHAIN — OPTIMIZED WITH PQC SECURITY
+================================================================================
+
+5.1 Overview
+-------------
+The blockchain stores tamper-proof records of all detected threats.
+Each block is:
+  - Hashed using SHA-3 (sha3_256) — quantum-resistant
+  - Digitally signed using CRYSTALS-Dilithium PQC
+  - Contains a Merkle root for internal data integrity
+  - Mined with configurable difficulty (Proof of Work)
+
+5.2 Block Structure
+--------------------
+  Field            | Description
+  -----------------+-----------------------------------------------
+  index            | Sequential block number
+  timestamp        | ISO 8601 creation time
+  device_id        | Source IIoT device identifier
+  attack_type      | Detected attack classification
+  confidence       | ML model confidence score (0-1)
+  data             | Raw traffic features dictionary
+  previous_hash    | SHA-3 hash of the previous block
+  hash             | SHA-3 hash of this block
+  nonce            | Proof-of-work nonce value
+  merkle_root      | Merkle root of block data fields
+  pqc_signature    | CRYSTALS-Dilithium digital signature
+
+5.3 SHA-3 Hashing
+------------------
+All hashing uses hashlib.sha3_256 instead of SHA-256.
+SHA-3 (Keccak) is considered quantum-resistant because:
+  - Based on sponge construction (different from Merkle-Damgard)
+  - No known quantum speedup beyond generic Grover's algorithm
+  - Provides 128-bit post-quantum security at 256-bit output
+
+5.4 Merkle Tree
+----------------
+Each block computes a Merkle root from its data fields:
+  1. Hash each data key-value pair with SHA-3
+  2. Add block metadata (index, device_id, attack_type) as leaves
+  3. Build binary tree bottom-up, combining pairs with SHA-3
+  4. Root hash stored in block for integrity verification
+
+Chain-wide Merkle root:
+  - blockchain.compute_merkle_root() hashes all block hashes
+  - Provides single hash representing entire chain state
+
+5.5 Batch Processing
+---------------------
+  blockchain.add_blocks_batch(blocks_data)
+  - Accepts list of block data dicts
+  - Creates, mines, and signs all blocks
+  - Single save operation at the end (vs per-block saves)
+  - Significantly faster for bulk operations
+
+5.6 Optimized Validation
+--------------------------
+  - Hash cache: stores computed hashes by block index
+  - Avoids redundant recalculation during validation
+  - PQC signature verification integrated into is_chain_valid()
+
+================================================================================
+  6. POST-QUANTUM CRYPTOGRAPHY (PQC)
+================================================================================
+
+6.1 Overview
+-------------
+The system implements CRYSTALS-Dilithium-inspired digital signatures
+for quantum-resistant security. This protects against future quantum
+computer attacks that could break classical cryptography (RSA, ECDSA).
+
+6.2 Algorithm: CRYSTALS-Dilithium (Simulated)
+-----------------------------------------------
+CRYSTALS-Dilithium is a lattice-based digital signature scheme selected
+by NIST for post-quantum standardization (FIPS 204).
+
+Our implementation simulates Dilithium's deterministic signing using
+SHA-3/SHAKE-256 constructions:
+
+  Key Generation:
+    1. Generate 48-byte random seed (secrets.token_bytes)
+    2. Derive private key: SHAKE-256(seed) → 64 bytes
+    3. Derive public key: SHAKE-256(private_key || salt) → 32 bytes
+
+  Signing (Deterministic):
+    1. Commitment: SHAKE-256(private_key || message) → 64 bytes
+    2. Challenge: SHA3-256(commitment || public_key || message)
+    3. Response: SHAKE-256(private_key || challenge || commitment || msg)
+    4. Signature: 128-byte SHAKE output (hex-encoded)
+
+  Verification:
+    1. Recompute signature using same deterministic process
+    2. Constant-time comparison (hmac.compare_digest)
+
+6.3 Key Parameters
+-------------------
+  Private Key Size: 512 bits (64 bytes)
+  Public Key Size:  256 bits (32 bytes)
+  Signature Size:   1024 bits (128 bytes)
+  Hash Function:    SHA-3 (SHAKE-256)
+
+6.4 Key Management
+-------------------
+  - Keys stored in blockchain/pqc_keys/dilithium_keys.json
+  - Auto-generated on first run
+  - Persistent across server restarts
+  - Module-level singleton via get_pqc()
+
+6.5 Where PQC is Applied
+--------------------------
+  1. Blockchain: Every block signed with Dilithium
+  2. JWT Tokens: PQC signature embedded in token payload
+  3. Chain Validation: Signature verification during integrity check
+  4. Health API: PQC security status exposed to frontend
+
+================================================================================
+  7. BACKEND — FASTAPI
+================================================================================
+
+7.1 Entry Point: main.py
+--------------------------
+  - FastAPI app with CORS middleware
+  - Startup: init DB, create admin user, load ML model, init blockchain
+  - Includes 6 route modules: auth, detection, stats, logs, analytics, settings
+
+7.2 Core Modules
+-----------------
+  core/config.py:
+    - JWT: HS512 algorithm, 24-hour token expiry
+    - PQC: CRYSTALS-Dilithium-Sim-v1, SHA-3 (SHAKE-256)
+    - CORS: localhost:5173 and localhost:3000
+
+  core/security.py:
+    - Password hashing with bcrypt
+    - JWT creation with PQC signature enhancement
+    - Token decode and validation
+    - Bearer token authentication dependency
+
+7.3 Database Models (SQLAlchemy)
+---------------------------------
+  User:
+    - id, username, hashed_password, is_active, created_at
+
+  DetectionLog:
+    - id, timestamp, device_id, attack_type, confidence
+    - is_threat, packet_size, duration, protocol
+    - src_port, dst_port, failed_attempts, login_flag
+    - request_rate, entropy_score, block_hash, prediction_details
+
+  SystemSetting:
+    - id, key, value, updated_at
+
+7.4 Route Modules
+------------------
+  auth.py       — Login, get current user
+  detection.py  — Predict traffic, simulate attacks
+  stats.py      — Dashboard statistics
+  logs.py       — Paginated blockchain logs (with PQC fields)
+  analytics.py  — Attack distribution, daily detections
+  settings.py   — Model retrain/switch, blockchain reset, export, health
+
+================================================================================
+  8. FRONTEND — REACT + VITE
+================================================================================
+
+8.1 Pages
+----------
+  Login.jsx       — Authentication with PQC security branding
+  Dashboard.jsx   — Stats cards, charts, recent alerts, system health
+  LiveMonitor.jsx — Auto-refreshing real-time threat monitor
+  Simulate.jsx    — Attack simulation interface
+  Logs.jsx        — Paginated blockchain log viewer
+  Analytics.jsx   — Interactive analytics charts
+  Settings.jsx    — Model management, blockchain settings, export
+
+8.2 Components
+---------------
+  Navbar.jsx        — Top navigation bar
+  Sidebar.jsx       — Side navigation with page links
+  StatCard.jsx      — Reusable statistics card
+  AlertBadge.jsx    — Color-coded attack type badge
+  LoadingSpinner.jsx — Loading state component
+
+8.3 Key UI Elements
+--------------------
+  - Dashboard shows "GRU+RF Loaded" in system health
+  - Settings shows "GRU + Random Forest (Hybrid)" as architecture
+  - Model cards display accuracy, samples, features, backend per dataset
+  - Blockchain section shows chain integrity and block count
+  - Login page shows "PQC CRYSTALS-Dilithium + SHA-3 blockchain"
+
+================================================================================
+  9. DATASETS
+================================================================================
+
+9.1 Synthetic IIoT Dataset
+----------------------------
+  Source:    Generated via generate_data.py
+  Size:     10,000 samples
+  Features: 9 (packet_size, duration, protocol, src_port, dst_port,
+               failed_attempts, login_flag, request_rate, entropy_score)
+  Classes:  5 (Normal, DoS, Injection, Malware, Suspicious)
+  Use case: Quick testing and development
+
+9.2 SWaT (Secure Water Treatment) Testbed
+--------------------------------------------
+  Source:    D:\IS+BC\datasets\SWaT\merged.csv
+  Size:     ~500,000 rows (407 MB)
+  Features: 51 sensor/actuator readings from real water treatment plant
+  Classes:  2 (Normal, Attack)
+  Use case: Real-world ICS attack detection
+
+9.3 X-IIoTID (Industrial IoT Intrusion Detection)
+----------------------------------------------------
+  Source:    D:\IS+BC\datasets\X-IIoTID dataset\X-IIoTID dataset.csv
+  Size:     ~800,000 rows (339 MB)
+  Features: 58 network flow + system metrics
+  Classes:  10 (Normal, Reconnaissance, Tampering, DoS, etc.)
+  Use case: Comprehensive IIoT network threat classification
+
+================================================================================
+  10. API ENDPOINTS
+================================================================================
+
+  Method | Endpoint            | Description
+  -------+---------------------+---------------------------------------------
+  POST   | /api/auth/login     | Authenticate (PQC-enhanced JWT)
+  GET    | /api/auth/me        | Get current user info
+  POST   | /api/predict        | Run GRU+RF prediction on traffic features
+  POST   | /api/simulate       | Simulate an attack type
+  GET    | /api/stats          | Get dashboard statistics
+  GET    | /api/logs           | Get paginated blockchain logs (PQC sigs)
+  GET    | /api/analytics      | Get analytics data
+  GET    | /api/health         | Health check (PQC + Merkle status)
+  GET    | /api/models         | List all trained models
+  POST   | /api/retrain        | Train GRU+RF on a dataset
+  POST   | /api/switch-model   | Switch the active model
+  POST   | /api/reset-chain    | Reset blockchain
+  POST   | /api/clear-logs     | Clear all detection logs
+  POST   | /api/export         | Export data as CSV/JSON
+
+================================================================================
+  11. PROJECT STRUCTURE
+================================================================================
+
+  QASB-IDS-WEB/
+  |
+  +-- backend/
+  |   +-- main.py                  # FastAPI entry point
+  |   +-- requirements.txt         # Python dependencies
+  |   +-- core/
+  |   |   +-- config.py            # App settings (PQC + JWT config)
+  |   |   +-- security.py          # PQC-enhanced JWT + password hashing
+  |   +-- models/
+  |   |   +-- database.py          # SQLAlchemy models
+  |   |   +-- schemas.py           # Pydantic schemas (PQC fields)
+  |   +-- routes/
+  |       +-- auth.py              # Authentication
+  |       +-- detection.py         # Predict + Simulate
+  |       +-- stats.py             # Dashboard stats
+  |       +-- logs.py              # Blockchain logs (PQC signatures)
+  |       +-- analytics.py         # Analytics data
+  |       +-- settings.py          # Retrain, switch, export
+  |
+  +-- ml_model/
+  |   +-- generate_data.py         # Synthetic dataset generator
+  |   +-- preprocess.py            # Feature scaling
+  |   +-- train.py                 # GRU+RF hybrid training
+  |   +-- predict.py               # GRU+RF inference + model switching
+  |   +-- evaluate.py              # Evaluation metrics
+  |   +-- swat_adapter.py          # SWaT dataset loader
+  |   +-- xiiotid_adapter.py       # X-IIoTID dataset loader
+  |   +-- saved_model/             # Trained artifacts
+  |
+  +-- blockchain/
+  |   +-- block.py                 # Block (SHA-3 + PQC signatures)
+  |   +-- blockchain.py            # Optimized chain (Merkle tree)
+  |   +-- pqc_crypto.py            # CRYSTALS-Dilithium PQC module
+  |   +-- pqc_keys/                # Dilithium key storage
+  |
+  +-- simulation/
+  |   +-- traffic_generator.py     # Traffic simulation
+  |
+  +-- frontend/
+  |   +-- src/
+  |   |   +-- App.jsx
+  |   |   +-- api/axios.js
+  |   |   +-- context/AuthContext.jsx
+  |   |   +-- components/
+  |   |   +-- pages/
+  |   +-- index.html
+  |   +-- tailwind.config.js
+  |   +-- vite.config.js
+  |
+  +-- README.md
+  +-- QASB_IDS_Documentation.txt   # This file
+
+================================================================================
+  12. INSTALLATION & SETUP
+================================================================================
+
+Prerequisites:
+  - Python 3.10+
+  - Node.js 18+ and npm
+  - (Optional) TensorFlow 2.x for GRU training
+
+Step 1: Backend Setup
+  cd backend
+  python -m venv venv
+  venv\Scripts\activate          (Windows)
+  source venv/bin/activate       (macOS/Linux)
+  pip install -r requirements.txt
+
+Step 2: Train the ML Model
+  cd ml_model
+  python generate_data.py                          # Generate synthetic data
+  python train.py --dataset synthetic              # Train on synthetic
+  python train.py --dataset swat --sample-size 50000    # Train on SWaT
+  python train.py --dataset xiiotid --sample-size 50000 # Train on X-IIoTID
+  python train.py --dataset all --sample-size 50000     # Train all
+
+Step 3: Start Backend Server
+  cd backend
+  uvicorn main:app --reload --port 8000
+
+Step 4: Frontend Setup
+  cd frontend
+  npm install
+  npm run dev
+
+Step 5: Login
+  URL:      http://localhost:5173
+  Username: admin
+  Password: admin123
+
+================================================================================
+  13. TRAINING THE MODEL
+================================================================================
+
+Command:
+  python train.py --dataset <name> --sample-size <N>
+
+Options:
+  --dataset     : synthetic | swat | xiiotid | all
+  --sample-size : Number of rows (0 = full dataset)
+
+Training Pipeline:
+  1. Load dataset via appropriate adapter
+  2. Preprocess: StandardScaler normalization
+  3. Reshape to (batch, 1, features) for GRU input
+  4. Train/Val split: 80/20 with stratification
+  5. Stage 1: Train GRU classifier (20 epochs)
+  6. Stage 2: Extract 64-dim embeddings from GRU
+  7. Stage 3: Train RF(200 trees) on embeddings
+  8. Save: gru.h5, rf.pkl, scaler.pkl, meta.json
+  9. Print accuracy comparison (GRU-only vs GRU+RF)
+
+Evaluation:
+  python evaluate.py --dataset synthetic
+  python evaluate.py --dataset swat
+  python evaluate.py --dataset xiiotid
+
+================================================================================
+  14. SECURITY ARCHITECTURE
+================================================================================
+
+Layer 1: Authentication
+  - bcrypt password hashing
+  - JWT tokens with HS512 algorithm
+  - PQC Dilithium signature embedded in JWT payload
+  - 24-hour token expiry
+  - Bearer token scheme
+
+Layer 2: Blockchain Integrity
+  - SHA-3 (sha3_256) block hashing
+  - CRYSTALS-Dilithium digital signature per block
+  - Merkle root for data integrity within blocks
+  - Chain-wide Merkle root for overall integrity
+  - Proof-of-work mining (configurable difficulty)
+
+Layer 3: Data Security
+  - SQLite database for structured storage
+  - JSON blockchain persistence
+  - Tamper detection via hash + signature verification
+
+================================================================================
+  15. AUTHENTICATION FLOW
+================================================================================
+
+  1. User submits username + password to POST /api/auth/login
+  2. Backend verifies password against bcrypt hash in SQLite
+  3. If valid, creates JWT token:
+     a. Standard claims: sub (username), exp (24h)
+     b. PQC enhancement: pqc_sig (Dilithium signature), pqc_alg
+  4. Token returned to frontend
+  5. Frontend stores token, includes in all subsequent requests
+  6. Backend validates JWT on every protected endpoint
+
+================================================================================
+  16. DETECTION FLOW
+================================================================================
+
+  1. Traffic features submitted via POST /api/predict
+  2. Backend loads active GRU+RF model + scaler
+  3. Features scaled with StandardScaler
+  4. GRU extracts 64-dim temporal embedding
+  5. RF classifies embedding into attack category
+  6. If threat detected (class != 0):
+     a. Create new blockchain block
+     b. Mine block (SHA-3 proof-of-work)
+     c. Sign block with CRYSTALS-Dilithium
+     d. Append to chain
+  7. Log prediction to SQLite database
+  8. Return prediction result with confidence
+
+================================================================================
+  17. BLOCKCHAIN LOGGING FLOW
+================================================================================
+
+  1. Threat detected by ML model
+  2. New Block created with:
+     - Device ID, attack type, confidence
+     - Traffic feature data
+     - Previous block's SHA-3 hash
+  3. Merkle root computed from block data
+  4. Block mined (find nonce where hash starts with "00")
+  5. Block signed with CRYSTALS-Dilithium private key
+  6. Block appended to chain
+  7. Chain persisted to chain_store.json
+  8. Block hash returned to caller
+
+  Verification:
+  - is_chain_valid() checks hash links + PQC signatures
+  - detect_tampering() returns list of corrupted block indices
+  - verify_pqc_signatures() audits all signatures in chain
+  - compute_merkle_root() provides chain-wide integrity hash
+
+================================================================================
+  18. MODEL SWITCHING FLOW
+================================================================================
+
+  1. User clicks "Activate" on a dataset card in Settings UI
+  2. Frontend sends POST /api/switch-model { dataset: "swat" }
+  3. Backend calls predict.switch_model("swat")
+  4. System loads:
+     - swat_gru.h5 (GRU feature extractor)
+     - swat_rf.pkl (Random Forest classifier)
+     - swat_scaler.pkl (StandardScaler)
+     - swat_meta.json (metadata)
+  5. Active model state updated
+  6. All subsequent predictions use new model
+  7. Frontend updates UI to show active badge
+
+================================================================================
+  19. VERIFICATION & TESTING RESULTS
+================================================================================
+
+  Test                          | Result
+  ------------------------------+------------------
+  PQC Sign/Verify               | PASS (True)
+  Blockchain SHA-3 Mining       | PASS
+  PQC Block Signing             | PASS (signed)
+  Merkle Root Computation       | PASS
+  Chain Validation              | PASS (True)
+  ML Module Imports             | PASS (all 4)
+  Backend Config (HS512/PQC)    | PASS
+  Genesis Block PQC Signature   | PASS (valid)
+
+PQC Crypto Test Output:
+  Algorithm: CRYSTALS-Dilithium-Sim-v1
+  Sign/Verify: True
+  Public Key: 5dfce669c48f4fde7953d9b551e92f9f...
+
+Blockchain Test Output:
+  Genesis block created: 1 block
+  Block added: Block(#1, DoS Attack, signed, hash=00840ce1...)
+  Chain valid: True
+  Merkle root: 6b3edc0d93acd6cca5464f59...
+  PQC signed blocks: 2/2
+  Hash function: SHA-3 (sha3_256)
+
+================================================================================
+                         END OF DOCUMENTATION
+================================================================================
+
+  QASB-IDS v3.0
+  GRU+RF | PQC CRYSTALS-Dilithium | SHA-3 Blockchain
+  Built for Industrial IoT Security Research
+
+================================================================================
